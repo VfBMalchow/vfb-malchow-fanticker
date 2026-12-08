@@ -15,3 +15,39 @@ async function share(){const shareUrl=matchId()?location.origin+'/api/share?matc
 $('#refresh').onclick=load;$('#share').onclick=share;document.addEventListener('click',e=>{if(e.target.closest('#shareMatch'))share();const a=e.target.closest('a.match:not(.city-match),a.back');if(a&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&e.button===0){e.preventDefault();history.pushState({},'',a.href);render();window.scrollTo(0,0)}});window.onpopstate=render;load();setInterval(()=>{if(!document.hidden)load()},15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
 
 document.addEventListener('error',event=>{const img=event.target;if(!img.matches?.('img.teamlogo'))return;const fallback=document.createElement('div');fallback.className='teamlogo initial';fallback.setAttribute('aria-hidden','true');fallback.textContent=(img.alt||'').split(' ').map(x=>x[0]).slice(0,3).join('');img.replaceWith(fallback)},true);
+
+const berlinDate = timestamp => new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Berlin'}).format(timestamp);
+async function loadTournamentNotice() {
+  try {
+    const response = await fetch('spielplan.json');
+    if (!response.ok) return;
+    const schedule = await response.json();
+    const team = schedule.teams.find(team => team.id === 'maenner');
+    const tournaments = team.matches.filter(match => match.showOnHome);
+    if (!tournaments.length) return;
+
+    const notice = document.createElement('div');
+    $('#content').before(notice);
+    const update = () => {
+      const now = Date.now();
+      const today = berlinDate(now);
+      const nextWeek = berlinDate(now + 7 * 86400000);
+      const upcoming = tournaments.filter(tournament =>
+        tournament.date >= today && tournament.date <= nextWeek &&
+        !matches.some(match => /landesligapokal/i.test(data?.matchSeries?.[match.matchSeries]?.name || '') &&
+          Number.isFinite(Number(match.date)) && berlinDate(Number(match.date)) === tournament.date)
+      );
+      notice.hidden = Boolean(matchId()) || !upcoming.length;
+      notice.innerHTML = upcoming.map(tournament => {
+        const date = fmt(tournament.date + 'T12:00:00Z', {weekday:'long', day:'numeric', month:'long'});
+        return `<section class="group"><h2>${esc(tournament.round)}</h2><p class="league">${esc(team.name)} · ${esc(team.label)}</p><div class="day">${esc(date)} · ${esc(tournament.venue)}</div><p>Beginn und Paarungen noch offen. <a href="spielplan.html?team=maenner">Zum Spielplan →</a></p></section>`;
+      }).join('');
+    };
+    update();
+    document.addEventListener('home-order', update);
+    window.addEventListener('popstate', update);
+  } catch {
+    // The SAMS ticker remains available when the static schedule cannot be loaded.
+  }
+}
+loadTournamentNotice();
